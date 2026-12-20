@@ -1,0 +1,11 @@
+post_install() {
+    # 接続済みの機器にも権限を付ける。コンテナなど udev の無い環境では何もしない
+    if [ -d /run/udev ]; then
+        udevadm control --reload
+        udevadm trigger --subsystem-match=hidraw
+    fi
+}
+
+post_upgrade() {
+    post_install
+}

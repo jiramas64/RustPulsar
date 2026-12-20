@@ -1,0 +1,184 @@
+# v0.1.0 のようなタグを送ると、配布物を作って下書きのリリースに載せる。公開は人が行う。
+# 手動で実行したときは、リリースは作らず、実行結果のページに成果物だけを残す。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: タグ、Cargo.toml、PKGBUILD の版がそろっているか確かめる
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          arch=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          echo "Cargo.toml: $version / PKGBUILD: $arch / ref: $GITHUB_REF_NAME"
+          test "$version" = "$arch"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust を用意する
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: cargo test --locked --workspace
+      - name: Inno Setup を用意する
+        run: |
+          if (-not (Get-Item "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+          }
+      - name: ZIP とインストーラを作る
+        env:
+          # Visual C++ ランタイムが無い PC でも動くようにする
+          RUSTFLAGS: -Ctarget-feature=+crt-static
+        run: ./packaging/windows/package.ps1
+      - name: 入れて、動かして、消す
+        run: |
+          $setup = Get-Item dist/*-setup.exe
+          $dir = "$env:RUNNER_TEMP\rp"
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "インストールに失敗: $($p.ExitCode)" }
+          & "$dir\rpulsar.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw '起動に失敗' }
+          Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    # 古い glibc に合わせてビルドすると、それより新しい環境でも動く
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: ビルドに使うものを入れる
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl desktop-file-utils dpkg-dev file \
+            fonts-noto-cjk git libudev-dev libxkbcommon-x11-0 libxkbcommon0 pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+      - run: cargo test --locked --workspace
+      - run: cargo build --release --locked
+      - run: desktop-file-validate packaging/linux/rustpulsar.desktop
+      - run: sh packaging/linux/build-deb.sh
+      - run: sh packaging/linux/build-appimage.sh
+      - name: udev ルールも単体で配る (AppImage 用)
+        run: cp packaging/linux/70-rustpulsar.rules dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  # ビルドした環境とは別の、まっさらな環境に入れて動くことを確かめる
+  linux-test:
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:22.04', 'ubuntu:24.04']
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
+      - name: deb を入れて起動する
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./dist/*.deb libgl1-mesa-dri xauth xvfb
+          rpulsar --version
+          # 画面は自分からは終わらないので、時間切れ (124) なら起動できている
+          status=0
+          timeout 15 xvfb-run -a rpulsar-gui || status=$?
+          test "$status" -eq 124
+      - name: AppImage を起動する
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          chmod +x dist/*.AppImage
+          ./dist/*.AppImage cli --version
+          status=0
+          timeout 30 xvfb-run -a ./dist/*.AppImage || status=$?
+          test "$status" -eq 124
+
+  arch:
+    needs: version
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: >-
+          pacman -Syu --noconfirm --needed git rust pkgconf mesa noto-fonts-cjk
+          libglvnd libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 wayland
+          xorg-server-xvfb xorg-xauth
+      - uses: actions/checkout@v7
+      - name: パッケージを作る
+        run: |
+          version=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          git config --global --add safe.directory "$PWD"
+          # 同じ名前のファイルがあれば makepkg はダウンロードしないので、今の内容を渡す
+          git archive --format=tar.gz --prefix="RustPulsar-$version/" \
+            -o "packaging/arch/rustpulsar-$version.tar.gz" HEAD
+          # makepkg は root では動かない
+          useradd -m builder
+          chown -R builder packaging/arch
+          cd packaging/arch
+          runuser -u builder -- env HOME=/home/builder makepkg --noconfirm
+          mkdir -p ../../dist
+          cp rustpulsar-"$version"-*.pkg.tar.zst ../../dist/
+      - name: 入れて起動する
+        run: |
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+          rpulsar --version
+          status=0
+          timeout 15 xvfb-run -a rpulsar-gui || status=$?
+          test "$status" -eq 124
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [windows, linux-test, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 下書きのリリースを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          # CHANGELOG のこの版の節を説明文にする
+          awk -v v="$version" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "RustPulsar $version" --notes-file notes.md dist/*

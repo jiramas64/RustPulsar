@@ -1,0 +1,14 @@
+#!/bin/sh
+# 引数なしなら画面、`cli` に続けて引数を付けるとコマンドとして動く。
+# rpulsar という名前のリンクから起動したときもコマンドになる。
+here=$(dirname "$(readlink -f "$0")")
+export APPDIR="$here"
+export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ "${1:-}" = cli ]; then
+    shift
+    exec "$here/usr/bin/rpulsar" "$@"
+fi
+if [ "$(basename "${ARGV0:-}")" = rpulsar ]; then
+    exec "$here/usr/bin/rpulsar" "$@"
+fi
+exec "$here/usr/bin/rpulsar-gui" "$@"

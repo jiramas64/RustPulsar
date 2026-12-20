@@ -1,0 +1,25 @@
+# ビルドの成果物
+/target/
+/dist/
+# build.ps1 が用意するリンク用ツール
+/.tools/
+
+# 手元の機器から保存した設定。個人の環境のものなので公開しない
+/backups/
+
+# 配布用パッケージの作業ファイル
+/packaging/arch/*.tar.*
+/packaging/arch/pkg/
+/packaging/arch/src/
+*.AppImage
+*.deb
+
+# エディタと OS
+/.vscode/
+/.idea/
+/.claude/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

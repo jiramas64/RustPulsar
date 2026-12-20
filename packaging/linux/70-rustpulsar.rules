@@ -1,0 +1,21 @@
+# ログイン中の利用者が、対応機器の設定用の口を使えるようにする。
+# 置き場所: /etc/udev/rules.d/ (パッケージでは /usr/lib/udev/rules.d/)
+# uaccess は 73-seat-late.rules が処理するので、それより小さい番号が必要。
+
+ACTION=="remove", GOTO="rustpulsar_end"
+SUBSYSTEM!="hidraw", GOTO="rustpulsar_end"
+
+# 文字入力の口 (ブートキーボード) は対象にしない。
+# ほかのプログラムが打鍵を読めるようになってしまうため。
+SUBSYSTEMS=="usb", ATTRS{bInterfaceProtocol}=="01", GOTO="rustpulsar_end"
+
+# Pulsar
+ATTRS{idVendor}=="3710", TAG+="uaccess"
+ATTRS{idVendor}=="3554", TAG+="uaccess"
+ATTRS{idVendor}=="25a7", ATTRS{idProduct}=="fa7b|fa7c", TAG+="uaccess"
+# Logitech のマウスと LIGHTSPEED レシーバー
+ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c0??|c5??", TAG+="uaccess"
+# RongYuan 製の磁気スイッチキーボード
+ATTRS{idVendor}=="3151", TAG+="uaccess"
+
+LABEL="rustpulsar_end"

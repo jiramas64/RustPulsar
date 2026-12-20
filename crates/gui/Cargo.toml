@@ -1,0 +1,28 @@
+[package]
+name = "rustpulsar-gui"
+description = "ゲーミングマウスと磁気スイッチキーボードの設定ツール (画面)"
+build = "../../packaging/windows/resource.rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rpulsar-gui"
+path = "src/main.rs"
+
+[dependencies]
+rustpulsar-core.workspace = true
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }

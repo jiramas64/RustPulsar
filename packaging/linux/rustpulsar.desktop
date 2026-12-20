@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RustPulsar
+Comment=Configure gaming mice and magnetic switch keyboards
+Comment[ja]=ゲーミングマウスと磁気スイッチキーボードの設定
+Exec=rpulsar-gui
+Icon=rustpulsar
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=Pulsar;mouse;keyboard;DPI;
+StartupWMClass=rustpulsar

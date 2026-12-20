@@ -1,0 +1,35 @@
+# Maintainer: jiramas64 <jiramas64@users.noreply.github.com>
+pkgname=rustpulsar
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Configuration tool for Pulsar mice, some Logitech mice and magnetic switch keyboards (Japanese UI)'
+arch=('x86_64')
+url='https://github.com/jiramas64/RustPulsar'
+license=('MIT')
+depends=('glibc' 'libgcc' 'systemd-libs' 'libglvnd' 'libx11' 'libxcursor' 'libxi'
+         'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+makedepends=('rust' 'pkgconf')
+optdepends=('noto-fonts-cjk: Japanese font for the GUI (any Japanese font works)')
+# C のコードを含む依存クレートがあり、makepkg の LTO とは両立しない
+options=('!lto' '!debug')
+install=rustpulsar.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "RustPulsar-$pkgver"
+    export CARGO_TARGET_DIR=target
+    cargo build --release --locked
+}
+
+check() {
+    cd "RustPulsar-$pkgver"
+    export CARGO_TARGET_DIR=target
+    cargo test --release --locked --workspace
+}
+
+package() {
+    cd "RustPulsar-$pkgver"
+    sh packaging/linux/install-files.sh "$pkgdir"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

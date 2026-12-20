@@ -1,0 +1,9 @@
+* text=auto
+# Linux で使うファイルは、Windows で取り出しても LF にする
+*.sh text eol=lf
+*.rules text eol=lf
+*.desktop text eol=lf
+/packaging/linux/** text eol=lf
+/packaging/arch/** text eol=lf
+*.png binary
+*.ico binary
